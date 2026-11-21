@@ -15,16 +15,6 @@ let faculties = [];
 let departments = [];
 let staffList = [];
 
-// A separate, temporary connection used only to create a login for a new officer.
-// It does not store anything in the browser, so the administrator stays signed in.
-const creator = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-        storageKey: 'buk-staff-creator'
-    }
-});
 
 function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value)
@@ -129,49 +119,32 @@ async function loadStaffList() {
     showStaff();
 }
 
+// Officers are created by a small server function, so the powerful server key never reaches the browser
 async function createStaffAccount(name, staffCode, unitId, email, password, facultyId, departmentId) {
-    // Step 1: create the officer's login with the temporary connection
-    let userId;
-    const signUp = await creator.auth.signUp({ email, password });
-
-    if (signUp.error) {
-        if (/already registered/i.test(signUp.error.message)) {
-            // An earlier attempt may have created the login but not the staff record
-            const signIn = await creator.auth.signInWithPassword({ email, password });
-            if (signIn.error) {
-                throw new Error('An account with this email already exists. Use a different email.');
-            }
-            userId = signIn.data.user.id;
-        } else {
-            throw new Error(signUp.error.message);
+    const { data, error } = await supabaseClient.functions.invoke('create-staff', {
+        body: {
+            name: name,
+            staff_code: staffCode,
+            unit_id: unitId,
+            email: email,
+            password: password,
+            faculty_id: facultyId,
+            department_id: departmentId
         }
-    } else {
-        userId = signUp.data.user.id;
-    }
-
-    // Step 2: make sure this login does not already belong to a student or an officer
-    const [studentCheck, staffCheck] = await Promise.all([
-        supabaseClient.from('students').select('id').eq('id', userId).maybeSingle(),
-        supabaseClient.from('staff').select('id').eq('id', userId).maybeSingle()
-    ]);
-    if (studentCheck.data) throw new Error('This email already belongs to a student account.');
-    if (staffCheck.data) throw new Error('This person is already a staff member.');
-
-    // Step 3: save the staff record (only the administrator is allowed to do this)
-    const { error } = await supabaseClient.from('staff').insert({
-        id: userId,
-        name: name,
-        staff_code: staffCode,
-        unit_id: unitId,
-        email: email,
-        faculty_id: facultyId,
-        department_id: departmentId
     });
+
     if (error) {
-        if (error.code === '23505') throw new Error('That Staff ID is already used by another officer.');
-        throw new Error('Could not save the staff record: ' + error.message);
+        // the server function explains what went wrong inside the response
+        let message = 'Could not create the staff account.';
+        try {
+            const detail = await error.context.json();
+            if (detail && detail.error) message = detail.error;
+        } catch (e) {
+            if (error.message) message = error.message;
+        }
+        throw new Error(message);
     }
-    await creator.auth.signOut();
+    if (data && data.error) throw new Error(data.error);
 }
 
 document.getElementById('staff-form').addEventListener('submit', async (event) => {
