@@ -44,29 +44,46 @@
                 <div class="field-row">
                     <div class="field">
                         <label for="faculty">Faculty</label>
-                        <select id="faculty" required>
-                            <option value="">Loading...</option>
-                        </select>
+                        <input type="text" id="faculty" list="faculty-list" placeholder="e.g. Faculty of Computing"
+                            maxlength="100" autocomplete="off" required>
+                        <datalist id="faculty-list"></datalist>
                     </div>
 
                     <div class="field">
                         <label for="department">Department</label>
-                        <select id="department" required>
-                            <option value="">Choose a faculty first</option>
-                        </select>
+                        <input type="text" id="department" list="department-list"
+                            placeholder="e.g. Information Technology" maxlength="100" autocomplete="off" required>
+                        <datalist id="department-list"></datalist>
                     </div>
                 </div>
 
                 <div class="field-row">
                     <div class="field">
-                        <label for="level">Level</label>
-                        <input type="text" id="level" placeholder="400 Level" required>
+                        <label for="entry-category">Entry category</label>
+                        <select id="entry-category" required>
+                            <option value="">Choose one</option>
+                            <option value="UTME">UTME</option>
+                            <option value="Direct Entry">Direct Entry</option>
+                        </select>
                     </div>
 
                     <div class="field">
-                        <label for="email">Email</label>
-                        <input type="email" id="email" placeholder="you@gmail.com" required>
+                        <label for="graduating-level">Current / graduating level</label>
+                        <select id="graduating-level" required>
+                            <option value="">Choose your level</option>
+                            <option value="100">100 Level</option>
+                            <option value="200">200 Level</option>
+                            <option value="300">300 Level</option>
+                            <option value="400">400 Level</option>
+                            <option value="500">500 Level</option>
+                            <option value="600">600 Level</option>
+                        </select>
                     </div>
+                </div>
+
+                <div class="field">
+                    <label for="email">Email</label>
+                    <input type="email" id="email" placeholder="you@gmail.com" required>
                 </div>
 
                 <div class="field">
