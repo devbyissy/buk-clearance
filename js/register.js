@@ -87,63 +87,55 @@ document.getElementById('register-form').addEventListener('submit', async (event
     registerBtn.textContent = 'Creating account...';
 
     try {
-        // Step 1: create the login account
-        let userId;
-        const signUp = await supabaseClient.auth.signUp({ email, password });
-
-        if (signUp.error) {
-            if (/already registered/i.test(signUp.error.message)) {
-                // An earlier attempt may have created the login but not saved the student details
-                const signIn = await supabaseClient.auth.signInWithPassword({ email, password });
-                if (signIn.error) {
-                    showMessage('An account with this email already exists. Please log in instead.', 'err');
-                    return;
-                }
-                userId = signIn.data.user.id;
-                const { data: existing } = await supabaseClient
-                    .from('students').select('id').eq('id', userId).maybeSingle();
-                if (existing) {
-                    await supabaseClient.auth.signOut();
-                    showMessage('This account is already registered. Please log in instead.', 'err');
-                    return;
-                }
-            } else {
-                showMessage(signUp.error.message, 'err');
-                return;
-            }
-        } else {
-            if (!signUp.data.session) {
-                showMessage('Account created but you were not signed in. Check that "Confirm email" is switched off in Supabase.', 'err');
-                return;
-            }
-            userId = signUp.data.user.id;
+        // Is this matric number already registered?
+        const check = await supabaseClient.rpc('matric_available', { p_matric: matric });
+        if (!check.error && check.data === false) {
+            showMessage('That matric number is already registered.', 'err');
+            return;
         }
 
-        // Step 2: save the student's details
-        const { error: insertError } = await supabaseClient.from('students').insert({
-            id: userId,
-            matric_no: matric,
-            name: name,
-            faculty: faculty.name,
-            department: department.name,
-            department_id: department.department_id,
-            level: level,
-            email: email
+        // The student's details travel with the sign-up. The database saves them as soon as the account exists,
+        // so nothing is left half-made, even before the email has been verified.
+        const { data, error } = await supabaseClient.auth.signUp({
+            email: email,
+            password: password,
+            options: {
+                emailRedirectTo: new URL('index.html', window.location.href).href,
+                data: {
+                    signup_type: 'student',
+                    matric_no: matric,
+                    name: name,
+                    level: level,
+                    department_id: department.department_id
+                }
+            }
         });
 
-        if (insertError) {
-            await supabaseClient.auth.signOut();
-            if (insertError.code === '23505') {
-                showMessage('That matric number is already registered.', 'err');
+        if (error) {
+            if (/already registered/i.test(error.message)) {
+                showMessage('An account with this email already exists. Please log in, or use "Forgot password?".', 'err');
+            } else if (/database error/i.test(error.message)) {
+                showMessage('Could not create your account. Please check your details. Your matric number may already be registered.', 'err');
             } else {
-                showMessage('Could not save your details: ' + insertError.message, 'err');
+                showMessage(error.message, 'err');
             }
             return;
         }
 
-        // Step 3: sign out and send the student to the login page
-        await supabaseClient.auth.signOut();
-        window.location.href = 'index.html?registered=1';
+        // When email verification is on, an email that already exists comes back with no identities
+        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+            showMessage('An account with this email already exists. Please log in, or use "Forgot password?".', 'err');
+            return;
+        }
+
+        if (data.session) {
+            // Email verification is off: the student is already signed in, so sign out and go to the login page
+            await supabaseClient.auth.signOut();
+            window.location.href = 'index.html?registered=1';
+        } else {
+            // Email verification is on: a verification link has been emailed
+            window.location.href = 'index.html?registered=verify';
+        }
     } catch (err) {
         showMessage('Something went wrong: ' + err.message, 'err');
     } finally {
