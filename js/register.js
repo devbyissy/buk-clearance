@@ -1,8 +1,7 @@
 const messageBox = document.getElementById('message');
 const registerBtn = document.getElementById('register-btn');
 
-let faculties = [];
-let departments = [];
+let suggestedDepartments = [];   // pairs of { faculty, department } offered while typing
 
 function showMessage(text, type) {
     messageBox.textContent = text;
@@ -13,6 +12,16 @@ function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Trim the ends and turn any run of spaces into one space
+function tidy(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+// The same idea the database uses to compare names: tidy, then ignore capital letters
+function keyOf(value) {
+    return tidy(value).toLowerCase();
 }
 
 function setupToggle(buttonId, inputId) {
@@ -27,51 +36,74 @@ function setupToggle(buttonId, inputId) {
 setupToggle('pw-toggle', 'password');
 setupToggle('pw-toggle-2', 'confirm-password');
 
-// The faculty and department lists come from the database, so everyone spells them the same way
-async function loadFacultyChoices() {
-    const [facultyRes, departmentRes] = await Promise.all([
-        supabaseClient.from('faculties').select('faculty_id, name').order('name'),
-        supabaseClient.from('departments').select('department_id, faculty_id, name').order('name')
-    ]);
-    if (facultyRes.error || departmentRes.error) {
-        showMessage('Could not load the faculty list. Please refresh the page.', 'err');
-        return;
-    }
-    faculties = facultyRes.data;
-    departments = departmentRes.data;
-
-    document.getElementById('faculty').innerHTML =
-        '<option value="">Choose your faculty</option>' +
-        faculties.map(f => `<option value="${f.faculty_id}">${escapeHtml(f.name)}</option>`).join('');
+// Suggestions while typing. Students can still type anything; the lists only help with spelling.
+function fillDepartmentSuggestions() {
+    const typedFaculty = keyOf(document.getElementById('faculty').value);
+    const matching = typedFaculty
+        ? suggestedDepartments.filter(d => keyOf(d.faculty) === typedFaculty)
+        : [];
+    const list = matching.length ? matching : suggestedDepartments;
+    const seen = new Set();
+    const names = [];
+    list.forEach(d => {
+        const key = keyOf(d.department);
+        if (!seen.has(key)) {
+            seen.add(key);
+            names.push(d.department);
+        }
+    });
+    document.getElementById('department-list').innerHTML =
+        names.map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
 }
 
-document.getElementById('faculty').addEventListener('change', () => {
-    const facultyId = Number(document.getElementById('faculty').value);
-    const choices = departments.filter(d => d.faculty_id === facultyId);
-    document.getElementById('department').innerHTML = facultyId
-        ? '<option value="">Choose your department</option>' +
-        choices.map(d => `<option value="${d.department_id}">${escapeHtml(d.name)}</option>`).join('')
-        : '<option value="">Choose a faculty first</option>';
-});
+async function loadSuggestions() {
+    try {
+        const { data, error } = await supabaseClient.rpc('name_suggestions');
+        if (error || !data) return;   // suggestions are optional, so a problem here never blocks registration
+        document.getElementById('faculty-list').innerHTML =
+            (data.faculties || []).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+        suggestedDepartments = data.departments || [];
+        fillDepartmentSuggestions();
+    } catch (err) {
+        // ignore: the boxes still work without suggestions
+    }
+}
+
+document.getElementById('faculty').addEventListener('input', fillDepartmentSuggestions);
 
 document.getElementById('register-form').addEventListener('submit', async (event) => {
     event.preventDefault();
 
-    const matric = document.getElementById('matric').value.trim().toUpperCase();
-    const name = document.getElementById('name').value.trim();
-    const facultyId = Number(document.getElementById('faculty').value);
-    const departmentId = Number(document.getElementById('department').value);
-    const level = document.getElementById('level').value.trim();
+    const matric = tidy(document.getElementById('matric').value).toUpperCase();
+    const name = tidy(document.getElementById('name').value);
+    const faculty = tidy(document.getElementById('faculty').value);
+    const department = tidy(document.getElementById('department').value);
+    const entryCategory = document.getElementById('entry-category').value;
+    const graduatingLevel = Number(document.getElementById('graduating-level').value);
     const email = document.getElementById('email').value.trim();
     const password = document.getElementById('password').value;
     const confirmPassword = document.getElementById('confirm-password').value;
 
     messageBox.className = 'message';
 
-    const faculty = faculties.find(f => f.faculty_id === facultyId);
-    const department = departments.find(d => d.department_id === departmentId);
+    if (!matric || !name) {
+        showMessage('Please enter your matric number and your full name.', 'err');
+        return;
+    }
     if (!faculty || !department) {
-        showMessage('Please choose your faculty and your department.', 'err');
+        showMessage('Please type your faculty and your department.', 'err');
+        return;
+    }
+    if (faculty.length > 100 || department.length > 100) {
+        showMessage('The faculty and department names must be 100 characters or fewer.', 'err');
+        return;
+    }
+    if (entryCategory !== 'UTME' && entryCategory !== 'Direct Entry') {
+        showMessage('Please choose your entry category: UTME or Direct Entry.', 'err');
+        return;
+    }
+    if (![100, 200, 300, 400, 500, 600].includes(graduatingLevel)) {
+        showMessage('Please choose your current or graduating level.', 'err');
         return;
     }
     if (password.length < 8) {
@@ -105,8 +137,11 @@ document.getElementById('register-form').addEventListener('submit', async (event
                     signup_type: 'student',
                     matric_no: matric,
                     name: name,
-                    level: level,
-                    department_id: department.department_id
+                    faculty: faculty,
+                    department: department,
+                    entry_category: entryCategory,
+                    graduating_level: graduatingLevel,
+                    level: String(graduatingLevel)
                 }
             }
         });
@@ -144,4 +179,4 @@ document.getElementById('register-form').addEventListener('submit', async (event
     }
 });
 
-loadFacultyChoices();
+loadSuggestions();
