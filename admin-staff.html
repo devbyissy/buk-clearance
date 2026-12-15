@@ -100,31 +100,44 @@
                             <select id="staff-unit" required></select>
                         </div>
                     </div>
-                    <div class="field">
-                        <div class="field" id="scope-field" style="display:none;">
-                            <label for="staff-scope" id="scope-label">Department</label>
-                            <select id="staff-scope"></select>
-                            <p class="form-hint" id="scope-hint"></p>
+                    <div id="scope-fields" style="display:none;">
+                        <div class="field-row">
+                            <div class="field" id="faculty-field">
+                                <label for="staff-faculty">Faculty</label>
+                                <input type="text" id="staff-faculty" list="faculty-list"
+                                    placeholder="e.g. Faculty of Computing" maxlength="100" autocomplete="off">
+                                <datalist id="faculty-list"></datalist>
+                            </div>
+                            <div class="field" id="department-field">
+                                <label for="staff-department">Department</label>
+                                <input type="text" id="staff-department" list="department-list"
+                                    placeholder="e.g. Information Technology" maxlength="100" autocomplete="off">
+                                <datalist id="department-list"></datalist>
+                            </div>
                         </div>
+                        <p class="form-hint" id="scope-hint"></p>
+                    </div>
+                    <div class="field">
                         <label for="staff-email">Email</label>
                         <input type="email" id="staff-email" placeholder="officer@buk.edu.ng" required>
                         <p class="form-hint">The officer signs in with this email.</p>
                     </div>
-                    <div class="field-row">
-                        <div class="field">
-                            <label for="staff-password">Password</label>
-                            <input type="password" id="staff-password" placeholder="At least 8 characters" required>
-                        </div>
-                        <div class="field">
-                            <label for="staff-confirm">Confirm password</label>
-                            <input type="password" id="staff-confirm" placeholder="••••••••" required>
-                        </div>
-                    </div>
-                    <button type="submit" class="btn" id="create-btn">Create Staff Account</button>
-                </form>
             </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="staff-password">Password</label>
+                    <input type="password" id="staff-password" placeholder="At least 8 characters" required>
+                </div>
+                <div class="field">
+                    <label for="staff-confirm">Confirm password</label>
+                    <input type="password" id="staff-confirm" placeholder="••••••••" required>
+                </div>
+            </div>
+            <button type="submit" class="btn" id="create-btn">Create Staff Account</button>
+            </form>
+    </div>
 
-        </main>
+    </main>
 
     </div>
 
