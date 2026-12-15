@@ -11,15 +11,24 @@ const DISPLAY_NAMES = {
 };
 
 let units = [];
-let faculties = [];
-let departments = [];
 let staffList = [];
+let suggestedDepartments = [];   // pairs of { faculty, department } offered while typing
 
 
 function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Trim the ends and turn any run of spaces into one space
+function tidy(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+// The same idea the database uses to compare names: tidy, then ignore capital letters
+function keyOf(value) {
+    return tidy(value).toLowerCase();
 }
 
 function officeName(unitId) {
@@ -29,14 +38,9 @@ function officeName(unitId) {
 
 // The department (for an HOD) or faculty (for a Dean) an officer is responsible for
 function scopeName(staff) {
-    if (staff.department_id) {
-        const department = departments.find(d => d.department_id === staff.department_id);
-        return department ? department.name : '';
-    }
-    if (staff.faculty_id) {
-        const faculty = faculties.find(f => f.faculty_id === staff.faculty_id);
-        return faculty ? faculty.name : '';
-    }
+    const unit = units.find(u => u.unit_id === staff.unit_id);
+    if (unit && unit.code === 'HOD') return staff.department || '';
+    if (unit && unit.code === 'DEAN') return staff.faculty || '';
     return '';
 }
 
@@ -83,44 +87,82 @@ function selectedUnit() {
     return units.find(u => u.unit_id === Number(document.getElementById('staff-unit').value));
 }
 
-// An HOD is tied to a department and a Dean to a faculty. The other offices need neither.
-function updateScopeField() {
-    const unit = selectedUnit();
-    const field = document.getElementById('scope-field');
-    const select = document.getElementById('staff-scope');
+// Suggestions while typing. The Admin can still type anything; the lists only help with spelling.
+function fillDepartmentSuggestions() {
+    const typedFaculty = keyOf(document.getElementById('staff-faculty').value);
+    const matching = typedFaculty
+        ? suggestedDepartments.filter(d => keyOf(d.faculty) === typedFaculty)
+        : [];
+    const list = matching.length ? matching : suggestedDepartments;
+    const seen = new Set();
+    const names = [];
+    list.forEach(d => {
+        const key = keyOf(d.department);
+        if (!seen.has(key)) {
+            seen.add(key);
+            names.push(d.department);
+        }
+    });
+    document.getElementById('department-list').innerHTML =
+        names.map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+}
 
-    if (unit && unit.code === 'HOD') {
-        document.getElementById('scope-label').textContent = 'Department';
-        document.getElementById('scope-hint').textContent = 'This HOD will see and clear only the students of this department.';
-        select.innerHTML = '<option value="">Choose a department</option>' + faculties.map(f =>
-            '<optgroup label="' + escapeHtml(f.name) + '">' +
-            departments.filter(d => d.faculty_id === f.faculty_id)
-                .map(d => `<option value="${d.department_id}">${escapeHtml(d.name)}</option>`).join('') +
-            '</optgroup>').join('');
-        field.style.display = 'block';
-    } else if (unit && unit.code === 'DEAN') {
-        document.getElementById('scope-label').textContent = 'Faculty';
-        document.getElementById('scope-hint').textContent = 'This Dean will see and clear only the students of this faculty.';
-        select.innerHTML = '<option value="">Choose a faculty</option>' +
-            faculties.map(f => `<option value="${f.faculty_id}">${escapeHtml(f.name)}</option>`).join('');
-        field.style.display = 'block';
-    } else {
-        field.style.display = 'none';
-        select.innerHTML = '';
+async function loadSuggestions() {
+    try {
+        const { data, error } = await supabaseClient.rpc('name_suggestions');
+        if (error || !data) return;   // suggestions are optional
+        document.getElementById('faculty-list').innerHTML =
+            (data.faculties || []).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+        suggestedDepartments = data.departments || [];
+        fillDepartmentSuggestions();
+    } catch (err) {
+        // ignore: the boxes still work without suggestions
     }
 }
-document.getElementById('staff-unit').addEventListener('change', updateScopeField);
+
+// An HOD needs a faculty and a department, a Dean needs a faculty, and the other offices need neither.
+function updateScopeFields() {
+    const unit = selectedUnit();
+    const box = document.getElementById('scope-fields');
+    const facultyField = document.getElementById('faculty-field');
+    const departmentField = document.getElementById('department-field');
+    const facultyInput = document.getElementById('staff-faculty');
+    const departmentInput = document.getElementById('staff-department');
+    const hint = document.getElementById('scope-hint');
+
+    const needsFaculty = !!unit && (unit.code === 'HOD' || unit.code === 'DEAN');
+    const needsDepartment = !!unit && unit.code === 'HOD';
+
+    box.style.display = needsFaculty ? 'block' : 'none';
+    facultyField.style.display = needsFaculty ? 'block' : 'none';
+    departmentField.style.display = needsDepartment ? 'block' : 'none';
+    facultyInput.required = needsFaculty;
+    departmentInput.required = needsDepartment;
+
+    if (!needsFaculty) facultyInput.value = '';
+    if (!needsDepartment) departmentInput.value = '';
+
+    if (needsDepartment) {
+        hint.textContent = 'This HOD will see and clear only the students of this department.';
+    } else if (needsFaculty) {
+        hint.textContent = 'This Dean will see and clear only the students of this faculty.';
+    } else {
+        hint.textContent = '';
+    }
+}
+document.getElementById('staff-unit').addEventListener('change', updateScopeFields);
+document.getElementById('staff-faculty').addEventListener('input', fillDepartmentSuggestions);
 
 async function loadStaffList() {
     const staffRes = await supabaseClient
-        .from('staff').select('id, name, staff_code, unit_id, email, faculty_id, department_id').order('name');
+        .from('staff').select('id, name, staff_code, unit_id, email, faculty, department').order('name');
     if (staffRes.error) throw staffRes.error;
     staffList = staffRes.data;
     showStaff();
 }
 
 // Officers are created by a small server function, so the powerful server key never reaches the browser
-async function createStaffAccount(name, staffCode, unitId, email, password, facultyId, departmentId) {
+async function createStaffAccount(name, staffCode, unitId, email, password, faculty, department) {
     const { data, error } = await supabaseClient.functions.invoke('create-staff', {
         body: {
             name: name,
@@ -128,8 +170,8 @@ async function createStaffAccount(name, staffCode, unitId, email, password, facu
             unit_id: unitId,
             email: email,
             password: password,
-            faculty_id: facultyId,
-            department_id: departmentId
+            faculty: faculty,
+            department: department
         }
     });
 
@@ -149,32 +191,29 @@ async function createStaffAccount(name, staffCode, unitId, email, password, facu
 
 document.getElementById('staff-form').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const name = document.getElementById('staff-name').value.trim();
-    const staffCode = document.getElementById('staff-code').value.trim();
+    const name = tidy(document.getElementById('staff-name').value);
+    const staffCode = tidy(document.getElementById('staff-code').value);
     const unit = selectedUnit();
     const email = document.getElementById('staff-email').value.trim().toLowerCase();
     const password = document.getElementById('staff-password').value;
     const confirmPassword = document.getElementById('staff-confirm').value;
-    const scopeValue = Number(document.getElementById('staff-scope').value);
+    const faculty = tidy(document.getElementById('staff-faculty').value);
+    const department = tidy(document.getElementById('staff-department').value);
 
     formMessage.className = 'message';
 
-    let departmentId = null;
-    let facultyId = null;
-    if (unit.code === 'HOD') {
-        if (!scopeValue) {
-            showFormMessage('Please choose the department this HOD is responsible for.', 'err');
-            return;
-        }
-        departmentId = scopeValue;
-    } else if (unit.code === 'DEAN') {
-        if (!scopeValue) {
-            showFormMessage('Please choose the faculty this Dean is responsible for.', 'err');
-            return;
-        }
-        facultyId = scopeValue;
+    if (unit.code === 'HOD' && (!faculty || !department)) {
+        showFormMessage('Please type the faculty and the department this HOD is responsible for.', 'err');
+        return;
     }
-
+    if (unit.code === 'DEAN' && !faculty) {
+        showFormMessage('Please type the faculty this Dean is responsible for.', 'err');
+        return;
+    }
+    if (faculty.length > 100 || department.length > 100) {
+        showFormMessage('The faculty and department names must be 100 characters or fewer.', 'err');
+        return;
+    }
     if (password.length < 8) {
         showFormMessage('The password must be at least 8 characters.', 'err');
         return;
@@ -189,11 +228,14 @@ document.getElementById('staff-form').addEventListener('submit', async (event) =
     button.textContent = 'Creating...';
 
     try {
-        await createStaffAccount(name, staffCode, unit.unit_id, email, password, facultyId, departmentId);
+        await createStaffAccount(name, staffCode, unit.unit_id, email, password,
+            unit.code === 'HOD' || unit.code === 'DEAN' ? faculty : '',
+            unit.code === 'HOD' ? department : '');
         document.getElementById('staff-form').reset();
-        updateScopeField();
+        updateScopeFields();
         showFormMessage('Staff account created for ' + name + '. They can sign in with ' + email + '.', 'ok');
         await loadStaffList();
+        loadSuggestions();
     } catch (err) {
         showFormMessage(err.message, 'err');
     } finally {
@@ -220,21 +262,15 @@ async function loadPage() {
         }
         document.getElementById('side-name').textContent = adminRes.data.name;
 
-        const [unitsRes, facultiesRes, departmentsRes] = await Promise.all([
-            supabaseClient.from('clearance_units').select('unit_id, unit_name, code, stage').order('unit_id'),
-            supabaseClient.from('faculties').select('faculty_id, name').order('name'),
-            supabaseClient.from('departments').select('department_id, faculty_id, name').order('name')
-        ]);
+        const unitsRes = await supabaseClient
+            .from('clearance_units').select('unit_id, unit_name, code, stage').order('unit_id');
         if (unitsRes.error) throw unitsRes.error;
-        if (facultiesRes.error) throw facultiesRes.error;
-        if (departmentsRes.error) throw departmentsRes.error;
         units = unitsRes.data;
-        faculties = facultiesRes.data;
-        departments = departmentsRes.data;
 
         showOfficeChoices();
-        updateScopeField();
+        updateScopeFields();
         await loadStaffList();
+        loadSuggestions();
     } catch (err) {
         showPageError('Could not load this page: ' + err.message);
     }
