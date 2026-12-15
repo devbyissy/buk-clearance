@@ -108,114 +108,114 @@
                     <tbody id="areas-body"></tbody>
                 </table>
             </div>
+            <h2 class="section-title">Students needing review</h2>
+            <p class="form-hint" style="margin:-6px 0 12px;">These students have no entry category or graduating level
+                yet, or their faculty or department matches no HOD or Dean. Students cannot change these details
+                themselves, so only you can correct them here, and every correction is recorded.</p>
+            <div id="review-message" class="message"></div>
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Matric no.</th>
+                            <th>Student</th>
+                            <th>Faculty / Department</th>
+                            <th>Entry</th>
+                            <th>Level</th>
+                            <th>Needs attention</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="review-body">
+                        <tr>
+                            <td colspan="7" style="text-align:center; color:var(--muted);">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
+            <h2 class="section-title">Find a student</h2>
+            <div class="card admin-form">
+                <form id="search-form" style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <input type="text" id="search-text" placeholder="Matric number or name"
+                        style="flex:1; min-width:180px;">
+                    <button type="submit" class="btn btn--sm">Search</button>
+                </form>
+            </div>
+            <div class="table-wrap" id="search-results" style="display:none;">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Matric no.</th>
+                            <th>Student</th>
+                            <th>Faculty / Department</th>
+                            <th>Entry</th>
+                            <th>Level</th>
+                            <th></th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="search-body"></tbody>
+                </table>
+            </div>
+
+            <div class="card admin-form" id="correction-card" style="display:none;">
+                <h2 class="section-title" id="correction-title">Correct student details</h2>
+                <div id="correction-message" class="message"></div>
+                <form id="correction-form">
+                    <div class="field-row">
+                        <div class="field">
+                            <label for="fix-category">Entry category</label>
+                            <select id="fix-category"></select>
+                        </div>
+                        <div class="field">
+                            <label for="fix-level">Graduating level</label>
+                            <select id="fix-level"></select>
+                        </div>
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label for="fix-faculty">Faculty</label>
+                            <input type="text" id="fix-faculty" list="faculty-list" maxlength="100" autocomplete="off">
+                            <datalist id="faculty-list"></datalist>
+                        </div>
+                        <div class="field">
+                            <label for="fix-department">Department</label>
+                            <input type="text" id="fix-department" list="department-list" maxlength="100"
+                                autocomplete="off">
+                            <datalist id="department-list"></datalist>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="fix-reason">Reason for the correction</label>
+                        <textarea id="fix-reason" rows="2" placeholder="e.g. Checked the admission letter"
+                            required></textarea>
+                        <p class="form-hint">Your name, the date, the old value, the new value and this reason are
+                            recorded.</p>
+                    </div>
+                    <button type="submit" class="btn" id="save-fix">Save correction</button>
+                    <button type="button" class="btn btn--outline" id="cancel-fix">Cancel</button>
+                </form>
+            </div>
+
+            <h2 class="section-title">Recent corrections</h2>
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>Student</th>
+                            <th>Detail</th>
+                            <th>Change</th>
+                            <th>Reason</th>
+                            <th>By</th>
+                        </tr>
+                    </thead>
+                    <tbody id="changes-body"></tbody>
+                </table>
+            </div>
         </main>
-        <h2 class="section-title">Students needing review</h2>
-        <p class="form-hint" style="margin:-6px 0 12px;">These students have no entry category or graduating level
-            yet, or their faculty or department matches no HOD or Dean. Students cannot change these details
-            themselves, so only you can correct them here, and every correction is recorded.</p>
-        <div id="review-message" class="message"></div>
-        <div class="table-wrap">
-            <table class="data">
-                <thead>
-                    <tr>
-                        <th>Matric no.</th>
-                        <th>Student</th>
-                        <th>Faculty / Department</th>
-                        <th>Entry</th>
-                        <th>Level</th>
-                        <th>Needs attention</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody id="review-body">
-                    <tr>
-                        <td colspan="7" style="text-align:center; color:var(--muted);">Loading...</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
 
-        <h2 class="section-title">Find a student</h2>
-        <div class="card admin-form">
-            <form id="search-form" style="display:flex; gap:8px; flex-wrap:wrap;">
-                <input type="text" id="search-text" placeholder="Matric number or name"
-                    style="flex:1; min-width:180px;">
-                <button type="submit" class="btn btn--sm">Search</button>
-            </form>
-        </div>
-        <div class="table-wrap" id="search-results" style="display:none;">
-            <table class="data">
-                <thead>
-                    <tr>
-                        <th>Matric no.</th>
-                        <th>Student</th>
-                        <th>Faculty / Department</th>
-                        <th>Entry</th>
-                        <th>Level</th>
-                        <th></th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody id="search-body"></tbody>
-            </table>
-        </div>
-
-        <div class="card admin-form" id="correction-card" style="display:none;">
-            <h2 class="section-title" id="correction-title">Correct student details</h2>
-            <div id="correction-message" class="message"></div>
-            <form id="correction-form">
-                <div class="field-row">
-                    <div class="field">
-                        <label for="fix-category">Entry category</label>
-                        <select id="fix-category"></select>
-                    </div>
-                    <div class="field">
-                        <label for="fix-level">Graduating level</label>
-                        <select id="fix-level"></select>
-                    </div>
-                </div>
-                <div class="field-row">
-                    <div class="field">
-                        <label for="fix-faculty">Faculty</label>
-                        <input type="text" id="fix-faculty" list="faculty-list" maxlength="100" autocomplete="off">
-                        <datalist id="faculty-list"></datalist>
-                    </div>
-                    <div class="field">
-                        <label for="fix-department">Department</label>
-                        <input type="text" id="fix-department" list="department-list" maxlength="100"
-                            autocomplete="off">
-                        <datalist id="department-list"></datalist>
-                    </div>
-                </div>
-                <div class="field">
-                    <label for="fix-reason">Reason for the correction</label>
-                    <textarea id="fix-reason" rows="2" placeholder="e.g. Checked the admission letter"
-                        required></textarea>
-                    <p class="form-hint">Your name, the date, the old value, the new value and this reason are
-                        recorded.</p>
-                </div>
-                <button type="submit" class="btn" id="save-fix">Save correction</button>
-                <button type="button" class="btn btn--outline" id="cancel-fix">Cancel</button>
-            </form>
-        </div>
-
-        <h2 class="section-title">Recent corrections</h2>
-        <div class="table-wrap">
-            <table class="data">
-                <thead>
-                    <tr>
-                        <th>When</th>
-                        <th>Student</th>
-                        <th>Detail</th>
-                        <th>Change</th>
-                        <th>Reason</th>
-                        <th>By</th>
-                    </tr>
-                </thead>
-                <tbody id="changes-body"></tbody>
-            </table>
-        </div>
 
     </div>
 
