@@ -15,6 +15,8 @@ let myUnit = null;    // the office this officer works for
 let allUnits = [];    // all eight offices
 let queue = [];       // requests waiting for this office
 let current = null;   // the request being reviewed
+let evidenceBlocksClear = false;
+let feeBlocksClear = false;
 
 function displayName(unit) { return DISPLAY_NAMES[unit.code] || unit.unit_name; }
 
@@ -136,6 +138,9 @@ async function openReview(recordId, keepScroll = false) {
         return;
     }
 
+    evidenceBlocksClear = false;
+    feeBlocksClear = false;
+
     // Only the Library and Health offices charge a card fee
     let fees = [];
     if (myUnit.code === 'LIBRARY' || myUnit.code === 'HEALTH') {
@@ -150,6 +155,32 @@ async function openReview(recordId, keepScroll = false) {
             return;
         }
         fees = feesRes.data;
+    }
+
+    let evidenceDocuments = [];
+    let cardChoice = null;
+    if (['LIBRARY', 'HEALTH', 'BURSARY'].includes(myUnit.code)) {
+        const documentsRes = await supabaseClient
+            .from('student_documents')
+            .select('document_id, document_type, academic_level, storage_path, original_name, status, review_reason, is_current')
+            .eq('student_id', item.student.id)
+            .eq('is_current', true)
+            .order('academic_level');
+        if (documentsRes.error) {
+            showToast('Could not load student evidence: ' + documentsRes.error.message);
+            return;
+        }
+        evidenceDocuments = documentsRes.data || [];
+        if (myUnit.code === 'LIBRARY' || myUnit.code === 'HEALTH') {
+            const choiceRes = await supabaseClient
+                .from('card_clearance_choices').select('choice')
+                .eq('student_id', item.student.id).eq('unit_id', myUnit.unit_id).maybeSingle();
+            if (choiceRes.error) {
+                showToast('Could not load the card choice: ' + choiceRes.error.message);
+                return;
+            }
+            cardChoice = choiceRes.data ? choiceRes.data.choice : null;
+        }
     }
 
     const s = item.student;
@@ -188,12 +219,140 @@ async function openReview(recordId, keepScroll = false) {
         : `<p class="muted">No previous action recorded for ${escapeHtml(displayName(myUnit))}.</p>`;
 
     showFeeCard(fees);
+    await showEvidence(evidenceDocuments, cardChoice);
 
     document.getElementById('reason-box').classList.remove('open');
     document.getElementById('reason-text').value = '';
     document.getElementById('list-view').style.display = 'none';
     document.getElementById('detail-view').style.display = 'block';
     if (!keepScroll) window.scrollTo(0, 0);
+}
+
+function refreshClearButton() {
+    const button = document.getElementById('clear-btn');
+    button.disabled = evidenceBlocksClear || feeBlocksClear;
+    if (feeBlocksClear) button.title = 'The student still has an unpaid fee';
+    else if (evidenceBlocksClear) button.title = 'Required evidence is missing or not yet approved';
+    else button.title = '';
+}
+
+function evidenceStatus(doc) {
+    if (!doc) return '<span class="doc-missing">Missing</span>';
+    const reason = doc.status === 'Rejected' && doc.review_reason
+        ? `<p class="doc-reason">Reason: ${escapeHtml(doc.review_reason)}</p>` : '';
+    return `<span class="pill pill--${escapeHtml(doc.status)}">${escapeHtml(doc.status)}</span>${reason}`;
+}
+
+async function signedDocumentLink(doc) {
+    if (!doc) return '';
+    const result = await supabaseClient.storage.from('student-documents').createSignedUrl(doc.storage_path, 600);
+    if (result.error) return '<span class="doc-link-error">Preview unavailable</span>';
+    return `<a class="btn btn--outline btn--sm" href="${escapeHtml(result.data.signedUrl)}" target="_blank" rel="noopener">View file</a>`;
+}
+
+function requiredReceiptLevels(student) {
+    if (!['UTME', 'Direct Entry'].includes(student.entry_category) ||
+        ![100, 200, 300, 400, 500, 600].includes(Number(student.graduating_level))) return [];
+    const levels = [];
+    const first = student.entry_category === 'UTME' ? 100 : 200;
+    for (let level = first; level <= Number(student.graduating_level); level += 100) levels.push(level);
+    return levels;
+}
+
+async function evidenceRow(label, doc, reviewable) {
+    const link = await signedDocumentLink(doc);
+    const actions = doc && reviewable && doc.status === 'Pending'
+        ? `<div class="doc-review-actions">
+            <button class="btn btn--success btn--sm" data-doc-action="Approved" data-doc-id="${doc.document_id}">Approve</button>
+            <button class="btn btn--danger btn--sm" data-doc-action="Rejected" data-doc-id="${doc.document_id}">Reject</button>
+           </div>` : '';
+    return `<div class="evidence-row"><div><strong>${escapeHtml(label)}</strong>
+      <span class="doc-name">${doc ? escapeHtml(doc.original_name) : ''}</span>${evidenceStatus(doc)}</div>
+      <div class="evidence-actions">${link}${actions}</div></div>`;
+}
+
+async function showEvidence(documents, choice) {
+    const card = document.getElementById('evidence-card');
+    const info = document.getElementById('evidence-info');
+    if (!['LIBRARY', 'HEALTH', 'BURSARY'].includes(myUnit.code)) {
+        card.style.display = 'none';
+        evidenceBlocksClear = false;
+        refreshClearButton();
+        return;
+    }
+    card.style.display = 'block';
+    let html = '';
+    let ready = true;
+
+    if (myUnit.code === 'LIBRARY' || myUnit.code === 'HEALTH') {
+        const studentId = documents.find(d => d.document_type === 'student_id');
+        const cardType = myUnit.code === 'LIBRARY' ? 'library_card' : 'health_card';
+        const cardDoc = documents.find(d => d.document_type === cardType);
+        html += `<div class="choice-summary"><strong>Student's card status:</strong> ${escapeHtml(choice || 'Not selected')}</div>`;
+        html += await evidenceRow('Student ID', studentId, false);
+        if (!studentId || studentId.status !== 'Uploaded') ready = false;
+        if (choice === 'Has Card') {
+            html += await evidenceRow(myUnit.code === 'LIBRARY' ? 'Library card' : 'Health / Clinic card', cardDoc, true);
+            if (!cardDoc || cardDoc.status !== 'Approved') ready = false;
+        } else if (choice === 'Lost Card' || choice === 'Not Registered') {
+            html += '<div class="req-note"><strong>Card fee required</strong>The automatic ₦500 fee must be Paid or Waived before clearance.</div>';
+        } else {
+            html += '<div class="req-note"><strong>Choice required</strong>The student must select Has Card, Lost Card or Not Registered.</div>';
+            ready = false;
+        }
+    } else {
+        const levels = requiredReceiptLevels(current.student);
+        if (levels.length === 0) {
+            html = '<div class="req-note"><strong>Admin review required</strong>The student needs a valid entry category and graduating level.</div>';
+            ready = false;
+        } else {
+            html = `<p class="form-hint">${escapeHtml(current.student.entry_category)} student. Required levels: ${levels.join(', ')}.</p>`;
+            for (const level of levels) {
+                const doc = documents.find(d => d.document_type === 'bursary_receipt' && Number(d.academic_level) === level);
+                html += await evidenceRow(level + ' level receipt', doc, true);
+                if (!doc || doc.status !== 'Approved') ready = false;
+            }
+        }
+    }
+    evidenceBlocksClear = !ready;
+    info.innerHTML = html;
+    refreshClearButton();
+}
+
+document.getElementById('evidence-info').addEventListener('click', event => {
+    const button = event.target.closest('button[data-doc-action]');
+    if (!button) return;
+    const decision = button.dataset.docAction;
+    const documentId = Number(button.dataset.docId);
+    if (decision === 'Approved') {
+        reviewEvidence(documentId, decision, null, button);
+        return;
+    }
+    openModal(`<h3>Reject this document?</h3>
+      <p>Enter a clear reason so the student knows what to replace.</p>
+      <div class="field"><label for="doc-reason">Reason (required)</label>
+        <textarea id="doc-reason" placeholder="e.g. RRR is not readable"></textarea></div>
+      <div class="modal__actions">
+        <button class="btn btn--outline btn--sm" id="modal-cancel">Cancel</button>
+        <button class="btn btn--danger-solid btn--sm" id="modal-doc-reject">Reject document</button>
+      </div>`);
+    document.getElementById('modal-cancel').addEventListener('click', closeModal);
+    document.getElementById('modal-doc-reject').addEventListener('click', event2 => {
+        const reason = document.getElementById('doc-reason').value.trim();
+        if (!reason) { showToast('Please enter the rejection reason.'); return; }
+        reviewEvidence(documentId, decision, reason, event2.target);
+    });
+});
+
+async function reviewEvidence(documentId, decision, reason, button) {
+    button.disabled = true;
+    button.textContent = decision === 'Approved' ? 'Approving...' : 'Rejecting...';
+    const result = await supabaseClient.rpc('review_student_document', {
+        p_document_id: documentId, p_decision: decision, p_reason: reason
+    });
+    closeModal();
+    showToast(result.error ? result.error.message : 'Document ' + decision.toLowerCase() + '.');
+    await openReview(current.recordId, true);
 }
 
 // The card fee box (Library and Health only)
@@ -215,12 +374,11 @@ function feeLine(f) {
 
 function showFeeCard(fees) {
     const card = document.getElementById('fee-card');
-    const clearButton = document.getElementById('clear-btn');
-    clearButton.disabled = false;
-    clearButton.title = '';
+    feeBlocksClear = false;
 
     if (!(myUnit.code === 'LIBRARY' || myUnit.code === 'HEALTH')) {
         card.style.display = 'none';
+        refreshClearButton();
         return;
     }
     card.style.display = 'block';
@@ -228,45 +386,19 @@ function showFeeCard(fees) {
     const info = document.getElementById('fee-info');
     const actions = document.getElementById('fee-actions');
     const unpaidFee = fees.find(f => f.status === 'Unpaid');
-    const hasActiveFee = fees.some(f => f.status !== 'Waived'); // a waived fee no longer counts
     actions.innerHTML = '';
 
     info.innerHTML = fees.length === 0
         ? '<p class="muted">No fee has been charged to this student for this office.</p>'
         : fees.map(feeLine).join('');
 
-    if (!hasActiveFee) {
-        actions.innerHTML = '<button class="btn btn--outline btn--sm" id="charge-btn">Charge ₦500 card fee</button>';
-        document.getElementById('charge-btn').addEventListener('click', confirmCharge);
-    }
-
     if (unpaidFee) {
         actions.innerHTML = '<button class="btn btn--outline btn--sm" id="waive-btn">Waive fee</button>';
         document.getElementById('waive-btn').addEventListener('click', () => confirmWaive(unpaidFee));
         info.innerHTML += '<div class="req-note"><strong>Unpaid fee</strong>This student must pay the fee on their Payments page before you can clear them, unless you waive it.</div>';
-        clearButton.disabled = true;
-        clearButton.title = 'The student still has an unpaid fee';
+        feeBlocksClear = true;
     }
-}
-
-function confirmCharge() {
-    const kind = myUnit.code === 'LIBRARY' ? 'Library' : 'Health';
-    openModal(`
-    <h3>Charge the card fee?</h3>
-    <p>${escapeHtml(current.student.name)} will be charged ₦500 for a lost ${kind} card. They will see it on their Payments page and must pay it before you can clear them.</p>
-    <div class="modal__actions">
-      <button class="btn btn--outline btn--sm" id="modal-cancel">Cancel</button>
-      <button class="btn btn--sm" id="modal-charge">Yes, charge the fee</button>
-    </div>`);
-    document.getElementById('modal-cancel').addEventListener('click', closeModal);
-    document.getElementById('modal-charge').addEventListener('click', async (event) => {
-        event.target.disabled = true;
-        event.target.textContent = 'Saving...';
-        const { error } = await supabaseClient.rpc('charge_card_fee', { p_student_id: current.student.id });
-        closeModal();
-        showToast(error ? error.message : 'The ₦500 card fee has been charged.');
-        await openReview(current.recordId, true); // show what the database now says
-    });
+    refreshClearButton();
 }
 
 function confirmWaive(fee) {
