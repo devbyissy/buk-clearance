@@ -12,6 +12,17 @@
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/dashboard.css">
     <link rel="stylesheet" href="css/payments.css">
+    <style>
+        .demo-payment-note { border-left: 4px solid #d97706; background: #fff7ed; padding: 14px 16px; border-radius: 8px; margin-bottom: 20px; }
+        .demo-payment-note strong { display: block; color: #9a3412; margin-bottom: 4px; }
+        .bank-details { display: grid; gap: 8px; margin: 14px 0; padding: 14px; background: #f7fafc; border: 1px solid #dbe4ea; border-radius: 9px; }
+        .bank-details__row { display: flex; justify-content: space-between; gap: 18px; }
+        .bank-details__row span:first-child { color: var(--muted); }
+        .payment-proof-form { display: grid; gap: 12px; margin-top: 16px; }
+        .payment-proof-form input { width: 100%; }
+        .submission-note { display: block; margin-top: 5px; color: var(--muted); font-size: .88rem; }
+        .submission-rejected { color: #b42318; }
+    </style>
 </head>
 
 <body>
@@ -52,8 +63,13 @@
 
             <div class="page-head">
                 <h1>Payments</h1>
-                <p>Every payment goes to Bayero University's central Remita account. There is no separate account for
-                    each office. Each fee shows the clearance office it belongs to.</p>
+                <p>Pay an outstanding card fee by bank transfer, then submit the transfer reference and evidence for
+                    verification by the responsible clearance officer.</p>
+            </div>
+
+            <div class="demo-payment-note" id="demo-payment-notice">
+                <strong>Checking payment authorisation</strong>
+                Please wait while your payment permissions are checked.
             </div>
 
             <div class="stat-grid stat-grid--two">
@@ -92,7 +108,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/supabaseClient.js"></script>
-    <script src="js/student-payments.js"></script>
+    <script src="js/student-payments.js?v=20261222d2"></script>
 </body>
 
 </html>
