@@ -80,7 +80,7 @@ async function loadPage() {
 
         const [unitsRes, staffRes, facultiesRes, departmentsRes, studentsRes] = await Promise.all([
             supabaseClient.from('clearance_units').select('unit_id, unit_name, code, stage').order('unit_id'),
-            supabaseClient.from('staff').select('id, name, unit_id, faculty, department').order('name'),
+            supabaseClient.from('staff').select('id, name, unit_id, faculty, department, active').order('name'),
             supabaseClient.from('faculties').select('faculty_id, name').order('name'),
             supabaseClient.from('departments').select('department_id, faculty_id, name').order('name'),
             supabaseClient.from('students').select('faculty, department')
@@ -91,7 +91,7 @@ async function loadPage() {
         if (departmentsRes.error) throw departmentsRes.error;
         if (studentsRes.error) throw studentsRes.error;
 
-        const staff = staffRes.data;
+        const staff = staffRes.data.filter(s => s.active);
         const students = studentsRes.data;
         const hodUnit = unitsRes.data.find(u => u.code === 'HOD');
         const deanUnit = unitsRes.data.find(u => u.code === 'DEAN');
