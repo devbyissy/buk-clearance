@@ -1,0 +1,49 @@
+/* Admin pages: page heading and the add-staff form */
+
+.page-head h1 {
+    font-size: 1.55rem;
+}
+
+.page-head p {
+    margin-top: 4px;
+    max-width: 660px;
+    font-size: .92rem;
+    color: var(--muted);
+}
+
+.admin-form {
+    max-width: 640px;
+}
+
+.form-hint {
+    margin-top: 4px;
+    font-size: .78rem;
+    color: var(--muted);
+}
+
+.office-note {
+    color: var(--muted);
+    font-size: .85rem;
+}
+
+.pill--Inactive {
+    background: #f1f3f5;
+    color: #667085;
+}
+
+.row-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+#edit-card {
+    margin-top: 18px;
+    border-left: 4px solid var(--blue);
+}
+
+@media (max-width: 600px) {
+    .row-actions .btn {
+        width: 100%;
+    }
+}
