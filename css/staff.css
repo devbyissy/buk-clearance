@@ -133,6 +133,80 @@ tr.row--mine td {
     margin-top: 10px;
 }
 
+/* Evidence review for Library, Health and Bursary */
+.choice-summary {
+    padding: 11px 13px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: var(--blue-pale);
+}
+
+.evidence-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.evidence-row:last-child {
+    border-bottom: 0;
+}
+
+.evidence-row strong,
+.evidence-row .doc-name {
+    display: block;
+}
+
+.evidence-row .doc-name {
+    margin: 4px 0 7px;
+    color: var(--muted);
+    font-size: .8rem;
+    overflow-wrap: anywhere;
+}
+
+.evidence-actions,
+.doc-review-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+.doc-review-actions {
+    margin-top: 6px;
+}
+
+.doc-missing,
+.doc-link-error {
+    color: var(--red);
+    font-size: .82rem;
+}
+
+.doc-reason {
+    margin-top: 6px;
+    color: var(--red);
+    font-size: .82rem;
+}
+
+.pill--Uploaded {
+    background: var(--blue-pale);
+    color: var(--blue-dark);
+}
+
+.pill--Approved {
+    background: var(--green-pale);
+    color: #175F36;
+}
+
+@media (max-width:600px) {
+    .evidence-row {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
 @media (max-width:860px) {
     .stat-grid--three {
         grid-template-columns: 1fr 1fr 1fr;
