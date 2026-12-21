@@ -13,6 +13,9 @@ const DISPLAY_NAMES = {
 let student = null;   // the logged-in student
 let units = [];       // the eight offices
 let payments = [];    // this student's fees
+let submissions = []; // this student's current transfer-evidence submissions
+let demoAccount = null; // returned privately only for the authorised test student
+let paymentDemoAllowed = false;
 
 function officeName(unitId) {
     const unit = units.find(u => u.unit_id === unitId);
@@ -80,15 +83,29 @@ function showPayments() {
     }
 
     body.innerHTML = payments.map(p => {
+        const submission = submissions.find(s => String(s.payment_id) === String(p.payment_id) && s.is_current);
         let action;
         if (p.status === 'Unpaid') {
-            action = `<button class="btn btn--sm" data-pay="${p.payment_id}">Pay Now</button>`;
+            if (submission && submission.status === 'Pending') {
+                action = `<span class="pill pill--Pending">Verification pending</span>
+                    <span class="submission-note">Reference: ${escapeHtml(submission.transfer_reference)}</span>`;
+            } else if (!paymentDemoAllowed || !demoAccount) {
+                action = '<span class="paid-note">Bank-transfer testing is not enabled for this account.</span>';
+            } else {
+                const rejected = submission && submission.status === 'Rejected';
+                action = `<button class="btn btn--sm" data-pay="${p.payment_id}">${rejected ? 'Resubmit evidence' : 'Pay Now'}</button>
+                    ${rejected ? `<span class="submission-note submission-rejected">Rejected: ${escapeHtml(submission.review_reason || 'Please submit clearer evidence.')}</span>` : ''}`;
+            }
         } else if (p.status === 'Waived') {
             action = `<span class="paid-note">Waived on ${escapeHtml(formatDate(p.waived_at))}. You do not need to pay this fee.</span>
                 <span class="paid-note">Reason: ${escapeHtml(p.waive_reason)}</span>`;
         } else {
-            action = `<span class="rrr">RRR ${escapeHtml(p.rrr)}</span>
-                <span class="paid-note">Paid on ${escapeHtml(formatDate(p.date_paid))}</span>`;
+            const verifiedReference = submission && submission.status === 'Approved'
+                ? submission.transfer_reference : null;
+            const referenceLine = verifiedReference
+                ? `<span class="rrr">Bank reference ${escapeHtml(verifiedReference)}</span>`
+                : (p.rrr ? `<span class="rrr">Legacy RRR ${escapeHtml(p.rrr)}</span>` : '');
+            action = `${referenceLine}<span class="paid-note">Paid on ${escapeHtml(formatDate(p.date_paid))}</span>`;
         }
         return `<tr>
       <td>${escapeHtml(officeName(p.unit_id))}</td>
@@ -102,55 +119,90 @@ function showPayments() {
 
 document.getElementById('payments-body').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-pay]');
-    if (button) openRemita(button.dataset.pay);
+    if (button) openBankTransfer(button.dataset.pay);
 });
 
-// The Remita screen. It is a clearly labelled simulation: no money moves and no bank is contacted.
-function openRemita(paymentId) {
+function openBankTransfer(paymentId) {
     const payment = payments.find(p => String(p.payment_id) === String(paymentId));
-    if (!payment) return;
+    if (!payment || !paymentDemoAllowed || !demoAccount) {
+        showToast('Bank-transfer testing is not enabled for this account.');
+        return;
+    }
 
     openModal(`
-    <h3>Remita payment</h3>
-    <div class="sim-banner">Simulated for this project. No real money is moved and no bank is contacted.</div>
-    <div class="remita-box">
-      <div class="remita-box__row"><span>Pay to</span><span>Bayero University, Kano (central account)</span></div>
-      <div class="remita-box__row"><span>Payer</span><span>${escapeHtml(student.matric_no)}</span></div>
-      <div class="remita-box__row"><span>Description</span><span>${escapeHtml(payment.reason)}</span></div>
-      <div class="remita-box__row"><span>Office</span><span>${escapeHtml(officeName(payment.unit_id))}</span></div>
-      <div class="remita-box__row"><span>Amount</span><span><strong>${formatNaira(payment.amount)}</strong></span></div>
+    <h3>Submit bank-transfer evidence</h3>
+    <div class="demo-payment-note"><strong>Demonstration payment account</strong>Transfer only when authorised for a project test.</div>
+    <div class="bank-details">
+      <div class="bank-details__row"><span>Bank</span><strong>${escapeHtml(demoAccount.bank)}</strong></div>
+      <div class="bank-details__row"><span>Account name</span><strong>${escapeHtml(demoAccount.accountName)}</strong></div>
+      <div class="bank-details__row"><span>Account number</span><strong>${escapeHtml(demoAccount.accountNumber)}</strong></div>
+      <div class="bank-details__row"><span>Amount</span><strong>${formatNaira(payment.amount)}</strong></div>
+      <div class="bank-details__row"><span>Office</span><strong>${escapeHtml(officeName(payment.unit_id))}</strong></div>
     </div>
-    <button class="btn btn--block" id="remita-confirm">Complete simulated payment</button>
-    <div class="modal__actions"><button class="btn btn--outline btn--sm" id="remita-cancel">Cancel</button></div>
+    <div class="payment-proof-form">
+      <div class="field"><label for="transfer-reference">Bank transaction reference</label>
+        <input id="transfer-reference" type="text" maxlength="100" placeholder="Enter the reference from your transfer receipt"></div>
+      <div class="field"><label for="payment-proof">Transfer evidence (JPG, PNG or PDF; maximum 5 MB)</label>
+        <input id="payment-proof" type="file" accept="image/jpeg,image/png,application/pdf"></div>
+    </div>
+    <button class="btn btn--block" id="transfer-submit">Submit for verification</button>
+    <div class="modal__actions"><button class="btn btn--outline btn--sm" id="transfer-cancel">Cancel</button></div>
   `);
-    document.getElementById('remita-cancel').addEventListener('click', closeModal);
-    document.getElementById('remita-confirm').addEventListener('click', () => payFee(payment));
+    document.getElementById('transfer-cancel').addEventListener('click', closeModal);
+    document.getElementById('transfer-submit').addEventListener('click', event => submitTransferEvidence(payment, event.target));
 }
 
-// Ask the database to record the payment. A success message is shown only after the database confirms it.
-async function payFee(payment) {
-    const button = document.getElementById('remita-confirm');
+function safeFilename(name) {
+    return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120);
+}
+
+async function submitTransferEvidence(payment, button) {
+    const reference = document.getElementById('transfer-reference').value.trim();
+    const input = document.getElementById('payment-proof');
+    const file = input.files && input.files[0];
+    if (reference.length < 4) { showToast('Enter the bank transaction reference.'); return; }
+    if (!file) { showToast('Choose the transfer evidence file.'); return; }
+    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(file.type)) {
+        showToast('Choose a JPG, PNG or PDF file.'); return;
+    }
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) {
+        showToast('The evidence file must be no larger than 5 MB.'); return;
+    }
+
     button.disabled = true;
-    button.textContent = 'Processing...';
+    button.textContent = 'Uploading...';
+    const path = `${student.id}/${payment.payment_id}/${Date.now()}-${safeFilename(file.name)}`;
+    const upload = await supabaseClient.storage.from('payment-proofs').upload(path, file, {
+        cacheControl: '3600', contentType: file.type, upsert: false
+    });
+    if (upload.error) {
+        showToast('Upload failed: ' + upload.error.message);
+        button.disabled = false;
+        button.textContent = 'Submit for verification';
+        return;
+    }
 
-    const { data: rrr, error } = await supabaseClient.rpc('pay_fee', { p_payment_id: payment.payment_id });
-
-    if (error) {
+    button.textContent = 'Submitting...';
+    const saved = await supabaseClient.rpc('submit_payment_proof', {
+        p_payment_id: payment.payment_id,
+        p_transfer_reference: reference,
+        p_storage_path: path,
+        p_original_name: file.name
+    });
+    if (saved.error) {
+        await supabaseClient.storage.from('payment-proofs').remove([path]);
         closeModal();
-        showToast(error.message);
+        showToast(saved.error.message);
         await loadPayments();
         return;
     }
 
     openModal(`
-    <h3>Payment recorded</h3>
-    <p>${formatNaira(payment.amount)} for ${escapeHtml(payment.reason)} is now marked Paid.</p>
-    <div class="remita-box">
-      <div class="remita-box__row"><span>Remita Retrieval Reference (RRR)</span><span><span class="rrr">${escapeHtml(rrr)}</span></span></div>
-    </div>
-    <div class="modal__actions"><button class="btn btn--sm" id="receipt-close">Close</button></div>
+    <h3>Evidence submitted</h3>
+    <p>Your transfer has <strong>not</strong> been marked Paid yet. The responsible officer must verify the evidence first.</p>
+    <div class="modal__actions"><button class="btn btn--sm" id="submission-close">Close</button></div>
   `);
-    document.getElementById('receipt-close').addEventListener('click', closeModal);
+    document.getElementById('submission-close').addEventListener('click', closeModal);
     await loadPayments();
 }
 
@@ -169,15 +221,19 @@ async function loadPayments() {
         }
         const userId = session.user.id;
 
-        const [studentRes, unitsRes, paymentsRes] = await Promise.all([
+        const [studentRes, unitsRes, paymentsRes, submissionsRes, allowedRes] = await Promise.all([
             supabaseClient.from('students').select('id, name, matric_no').eq('id', userId).maybeSingle(),
             supabaseClient.from('clearance_units').select('unit_id, unit_name, code').order('unit_id'),
             supabaseClient.from('payments')
                 .select('payment_id, unit_id, reason, amount, status, rrr, date_paid, waived_at, waive_reason')
-                .eq('student_id', userId).order('payment_id')
+                .eq('student_id', userId).order('payment_id'),
+            supabaseClient.from('payment_submissions')
+                .select('submission_id, payment_id, transfer_reference, status, review_reason, is_current, submitted_at')
+                .eq('student_id', userId).eq('is_current', true),
+            supabaseClient.rpc('can_submit_demo_payment')
         ]);
 
-        const problem = studentRes.error || unitsRes.error || paymentsRes.error;
+        const problem = studentRes.error || unitsRes.error || paymentsRes.error || submissionsRes.error || allowedRes.error;
         if (problem) throw problem;
 
         if (!studentRes.data) {
@@ -187,9 +243,27 @@ async function loadPayments() {
         student = studentRes.data;
         units = unitsRes.data;
         payments = paymentsRes.data;
+        submissions = submissionsRes.data || [];
+        paymentDemoAllowed = allowedRes.data === true;
+        demoAccount = null;
+
+        if (paymentDemoAllowed) {
+            const accountRes = await supabaseClient.rpc('get_demo_payment_account');
+            if (accountRes.error) throw accountRes.error;
+            demoAccount = accountRes.data;
+            if (!demoAccount || !demoAccount.bank || !demoAccount.accountName || !demoAccount.accountNumber) {
+                throw new Error('The authorised payment account is unavailable. Do not make a transfer.');
+            }
+        }
 
         document.getElementById('side-name').textContent = student.name;
         document.getElementById('side-matric').textContent = student.matric_no;
+        const notice = document.getElementById('demo-payment-notice');
+        if (notice) {
+            notice.innerHTML = paymentDemoAllowed
+                ? '<strong>Authorised demonstration account</strong>This student account is approved for the payment test. Transfer only as instructed.'
+                : '<strong>Payment demonstration restricted</strong>No bank transfer is authorised for this student account.';
+        }
         showPayments();
     } catch (err) {
         showPageError('Could not load your payments: ' + err.message);

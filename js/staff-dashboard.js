@@ -143,6 +143,7 @@ async function openReview(recordId, keepScroll = false) {
 
     // Only the Library and Health offices charge a card fee
     let fees = [];
+    let paymentSubmissions = [];
     if (myUnit.code === 'LIBRARY' || myUnit.code === 'HEALTH') {
         const feesRes = await supabaseClient
             .from('payments')
@@ -155,6 +156,18 @@ async function openReview(recordId, keepScroll = false) {
             return;
         }
         fees = feesRes.data;
+        if (fees.length > 0) {
+            const submissionsRes = await supabaseClient
+                .from('payment_submissions')
+                .select('submission_id, payment_id, transfer_reference, storage_path, original_name, status, review_reason, submitted_at, is_current')
+                .in('payment_id', fees.map(f => f.payment_id))
+                .eq('is_current', true);
+            if (submissionsRes.error) {
+                showToast('Could not load payment evidence: ' + submissionsRes.error.message);
+                return;
+            }
+            paymentSubmissions = submissionsRes.data || [];
+        }
     }
 
     let evidenceDocuments = [];
@@ -218,7 +231,7 @@ async function openReview(recordId, keepScroll = false) {
        </div>`
         : `<p class="muted">No previous action recorded for ${escapeHtml(displayName(myUnit))}.</p>`;
 
-    showFeeCard(fees);
+    await showFeeCard(fees, paymentSubmissions);
     await showEvidence(evidenceDocuments, cardChoice);
 
     document.getElementById('reason-box').classList.remove('open');
@@ -356,10 +369,13 @@ async function reviewEvidence(documentId, decision, reason, button) {
 }
 
 // The card fee box (Library and Health only)
-function feeLine(f) {
+function feeLine(f, submission) {
     let detail = escapeHtml(f.reason) + ' &middot; ' + formatNaira(f.amount);
     if (f.status === 'Paid') {
-        detail += ' &middot; RRR ' + escapeHtml(f.rrr) + ' &middot; ' + escapeHtml(formatDate(f.date_paid));
+        const reference = submission && submission.status === 'Approved'
+            ? 'Bank reference ' + escapeHtml(submission.transfer_reference)
+            : (f.rrr ? 'Legacy RRR ' + escapeHtml(f.rrr) : 'Verified payment');
+        detail += ' &middot; ' + reference + ' &middot; ' + escapeHtml(formatDate(f.date_paid));
     }
     let extra = '';
     if (f.status === 'Waived') {
@@ -372,7 +388,25 @@ function feeLine(f) {
   </div>`;
 }
 
-function showFeeCard(fees) {
+async function paymentProofLine(submission) {
+    const signed = await supabaseClient.storage.from('payment-proofs').createSignedUrl(submission.storage_path, 600);
+    const link = signed.error
+        ? '<span class="doc-link-error">Preview unavailable</span>'
+        : `<a class="btn btn--outline btn--sm" href="${escapeHtml(signed.data.signedUrl)}" target="_blank" rel="noopener">View transfer evidence</a>`;
+    const actions = submission.status === 'Pending'
+        ? `<div class="doc-review-actions">
+            <button class="btn btn--success btn--sm" data-payment-action="Approved" data-submission-id="${submission.submission_id}">Verify payment</button>
+            <button class="btn btn--danger btn--sm" data-payment-action="Rejected" data-submission-id="${submission.submission_id}">Reject evidence</button>
+           </div>` : '';
+    const reason = submission.status === 'Rejected' && submission.review_reason
+        ? `<p class="doc-reason">Reason: ${escapeHtml(submission.review_reason)}</p>` : '';
+    return `<div class="evidence-row"><div><strong>Bank-transfer evidence</strong>
+      <span class="doc-name">Reference: ${escapeHtml(submission.transfer_reference)}</span>
+      <span class="pill pill--${escapeHtml(submission.status)}">${escapeHtml(submission.status)}</span>${reason}</div>
+      <div class="evidence-actions">${link}${actions}</div></div>`;
+}
+
+async function showFeeCard(fees, paymentSubmissions = []) {
     const card = document.getElementById('fee-card');
     feeBlocksClear = false;
 
@@ -388,17 +422,79 @@ function showFeeCard(fees) {
     const unpaidFee = fees.find(f => f.status === 'Unpaid');
     actions.innerHTML = '';
 
-    info.innerHTML = fees.length === 0
-        ? '<p class="muted">No fee has been charged to this student for this office.</p>'
-        : fees.map(feeLine).join('');
+    if (fees.length === 0) {
+        info.innerHTML = '<p class="muted">No fee has been charged to this student for this office.</p>';
+    } else {
+        const rows = [];
+        for (const fee of fees) {
+            const submission = paymentSubmissions.find(s => String(s.payment_id) === String(fee.payment_id));
+            rows.push(feeLine(fee, submission));
+            if (submission) rows.push(await paymentProofLine(submission));
+        }
+        info.innerHTML = rows.join('');
+    }
 
     if (unpaidFee) {
-        actions.innerHTML = '<button class="btn btn--outline btn--sm" id="waive-btn">Waive fee</button>';
-        document.getElementById('waive-btn').addEventListener('click', () => confirmWaive(unpaidFee));
-        info.innerHTML += '<div class="req-note"><strong>Unpaid fee</strong>This student must pay the fee on their Payments page before you can clear them, unless you waive it.</div>';
+        const pendingProof = paymentSubmissions.find(s => String(s.payment_id) === String(unpaidFee.payment_id) && s.status === 'Pending');
+        if (!pendingProof) {
+            actions.innerHTML = '<button class="btn btn--outline btn--sm" id="waive-btn">Waive fee</button>';
+            document.getElementById('waive-btn').addEventListener('click', () => confirmWaive(unpaidFee));
+        }
+        info.innerHTML += pendingProof
+            ? '<div class="req-note"><strong>Verification required</strong>Check the transfer reference and evidence, then verify or reject it. The student cannot be cleared while verification is pending.</div>'
+            : '<div class="req-note"><strong>Unpaid fee</strong>This student must submit bank-transfer evidence before you can clear them, unless you waive the fee.</div>';
         feeBlocksClear = true;
     }
     refreshClearButton();
+}
+
+document.getElementById('fee-info').addEventListener('click', event => {
+    const button = event.target.closest('button[data-payment-action]');
+    if (!button) return;
+    const decision = button.dataset.paymentAction;
+    const submissionId = Number(button.dataset.submissionId);
+    if (decision === 'Approved') {
+        openModal(`<h3>Confirm the payment?</h3>
+          <div class="req-note"><strong>Actual credit must be confirmed</strong>Do not approve from the uploaded receipt alone. First confirm that the receiving account was truly credited.</div>
+          <div class="field"><label for="payment-reason">Verification record (required)</label>
+            <textarea id="payment-reason" placeholder="e.g. Account holder confirmed the credit and reference matches"></textarea></div>
+          <div class="modal__actions">
+            <button class="btn btn--outline btn--sm" id="modal-cancel">Cancel</button>
+            <button class="btn btn--success btn--sm" id="modal-payment-approve">Confirm actual credit</button>
+          </div>`);
+        document.getElementById('modal-cancel').addEventListener('click', closeModal);
+        document.getElementById('modal-payment-approve').addEventListener('click', event2 => {
+            const reason = document.getElementById('payment-reason').value.trim();
+            if (reason.length < 3) { showToast('Record how the actual credit was confirmed.'); return; }
+            reviewPaymentSubmission(submissionId, decision, reason, event2.target);
+        });
+        return;
+    }
+    openModal(`<h3>Reject this payment evidence?</h3>
+      <p>Enter a clear reason for the student.</p>
+      <div class="field"><label for="payment-reason">Reason (required)</label>
+        <textarea id="payment-reason" placeholder="e.g. The account credit cannot be confirmed"></textarea></div>
+      <div class="modal__actions">
+        <button class="btn btn--outline btn--sm" id="modal-cancel">Cancel</button>
+        <button class="btn btn--danger-solid btn--sm" id="modal-payment-reject">Reject evidence</button>
+      </div>`);
+    document.getElementById('modal-cancel').addEventListener('click', closeModal);
+    document.getElementById('modal-payment-reject').addEventListener('click', event2 => {
+        const reason = document.getElementById('payment-reason').value.trim();
+        if (reason.length < 3) { showToast('Please enter the rejection reason.'); return; }
+        reviewPaymentSubmission(submissionId, decision, reason, event2.target);
+    });
+});
+
+async function reviewPaymentSubmission(submissionId, decision, reason, button) {
+    button.disabled = true;
+    button.textContent = decision === 'Approved' ? 'Verifying...' : 'Rejecting...';
+    const result = await supabaseClient.rpc('review_payment_proof', {
+        p_submission_id: submissionId, p_decision: decision, p_reason: reason
+    });
+    closeModal();
+    showToast(result.error ? result.error.message : (decision === 'Approved' ? 'Actual credit recorded and payment marked Paid.' : 'Payment evidence rejected.'));
+    await openReview(current.recordId, true);
 }
 
 function confirmWaive(fee) {
