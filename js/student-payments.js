@@ -14,8 +14,8 @@ let student = null;   // the logged-in student
 let units = [];       // the eight offices
 let payments = [];    // this student's fees
 let submissions = []; // this student's current transfer-evidence submissions
-let demoAccount = null; // returned privately only for the authorised test student
-let paymentDemoAllowed = false;
+let bankAccount = null; // returned privately only when this student has an eligible unpaid fee
+let bankTransferAllowed = false;
 
 function officeName(unitId) {
     const unit = units.find(u => u.unit_id === unitId);
@@ -89,8 +89,8 @@ function showPayments() {
             if (submission && submission.status === 'Pending') {
                 action = `<span class="pill pill--Pending">Verification pending</span>
                     <span class="submission-note">Reference: ${escapeHtml(submission.transfer_reference)}</span>`;
-            } else if (!paymentDemoAllowed || !demoAccount) {
-                action = '<span class="paid-note">Bank-transfer testing is not enabled for this account.</span>';
+            } else if (!bankTransferAllowed || !bankAccount) {
+                action = '<span class="paid-note">Bank transfer is temporarily unavailable. Please contact the administrator.</span>';
             } else {
                 const rejected = submission && submission.status === 'Rejected';
                 action = `<button class="btn btn--sm" data-pay="${p.payment_id}">${rejected ? 'Resubmit evidence' : 'Pay Now'}</button>
@@ -124,18 +124,18 @@ document.getElementById('payments-body').addEventListener('click', (event) => {
 
 function openBankTransfer(paymentId) {
     const payment = payments.find(p => String(p.payment_id) === String(paymentId));
-    if (!payment || !paymentDemoAllowed || !demoAccount) {
-        showToast('Bank-transfer testing is not enabled for this account.');
+    if (!payment || !bankTransferAllowed || !bankAccount) {
+        showToast('Bank transfer is temporarily unavailable. Please contact the administrator.');
         return;
     }
 
     openModal(`
     <h3>Submit bank-transfer evidence</h3>
-    <div class="demo-payment-note"><strong>Demonstration payment account</strong>Transfer only when authorised for a project test.</div>
+    <div class="demo-payment-note"><strong>Bank-transfer payment</strong>Transfer the exact amount shown below, then submit your transaction reference and receipt for verification.</div>
     <div class="bank-details">
-      <div class="bank-details__row"><span>Bank</span><strong>${escapeHtml(demoAccount.bank)}</strong></div>
-      <div class="bank-details__row"><span>Account name</span><strong>${escapeHtml(demoAccount.accountName)}</strong></div>
-      <div class="bank-details__row"><span>Account number</span><strong>${escapeHtml(demoAccount.accountNumber)}</strong></div>
+      <div class="bank-details__row"><span>Bank</span><strong>${escapeHtml(bankAccount.bank)}</strong></div>
+      <div class="bank-details__row"><span>Account name</span><strong>${escapeHtml(bankAccount.accountName)}</strong></div>
+      <div class="bank-details__row"><span>Account number</span><strong>${escapeHtml(bankAccount.accountNumber)}</strong></div>
       <div class="bank-details__row"><span>Amount</span><strong>${formatNaira(payment.amount)}</strong></div>
       <div class="bank-details__row"><span>Office</span><strong>${escapeHtml(officeName(payment.unit_id))}</strong></div>
     </div>
@@ -230,7 +230,7 @@ async function loadPayments() {
             supabaseClient.from('payment_submissions')
                 .select('submission_id, payment_id, transfer_reference, status, review_reason, is_current, submitted_at')
                 .eq('student_id', userId).eq('is_current', true),
-            supabaseClient.rpc('can_submit_demo_payment')
+            supabaseClient.rpc('can_submit_bank_payment')
         ]);
 
         const problem = studentRes.error || unitsRes.error || paymentsRes.error || submissionsRes.error || allowedRes.error;
@@ -244,25 +244,25 @@ async function loadPayments() {
         units = unitsRes.data;
         payments = paymentsRes.data;
         submissions = submissionsRes.data || [];
-        paymentDemoAllowed = allowedRes.data === true;
-        demoAccount = null;
+        bankTransferAllowed = allowedRes.data === true;
+        bankAccount = null;
 
-        if (paymentDemoAllowed) {
-            const accountRes = await supabaseClient.rpc('get_demo_payment_account');
+        if (bankTransferAllowed) {
+            const accountRes = await supabaseClient.rpc('get_bank_payment_account');
             if (accountRes.error) throw accountRes.error;
-            demoAccount = accountRes.data;
-            if (!demoAccount || !demoAccount.bank || !demoAccount.accountName || !demoAccount.accountNumber) {
-                throw new Error('The authorised payment account is unavailable. Do not make a transfer.');
+            bankAccount = accountRes.data;
+            if (!bankAccount || !bankAccount.bank || !bankAccount.accountName || !bankAccount.accountNumber) {
+                throw new Error('The bank-transfer account is unavailable. Do not make a transfer.');
             }
         }
 
         document.getElementById('side-name').textContent = student.name;
         document.getElementById('side-matric').textContent = student.matric_no;
-        const notice = document.getElementById('demo-payment-notice');
+        const notice = document.getElementById('payment-notice');
         if (notice) {
-            notice.innerHTML = paymentDemoAllowed
-                ? '<strong>Authorised demonstration account</strong>This student account is approved for the payment test. Transfer only as instructed.'
-                : '<strong>Payment demonstration restricted</strong>No bank transfer is authorised for this student account.';
+            notice.innerHTML = bankTransferAllowed
+                ? '<strong>Bank transfer available</strong>Select Pay Now beside an unpaid fee, transfer the exact amount and submit your receipt for verification.'
+                : '<strong>No payment required</strong>Bank transfer becomes available automatically when Library or Health / Clinic creates an unpaid fee for you.';
         }
         showPayments();
     } catch (err) {
